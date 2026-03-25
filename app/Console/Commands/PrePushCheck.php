@@ -20,8 +20,8 @@ class PrePushCheck extends Command
     // ── Coloured output helpers ──────────────────────────────────────────────
     private function ok(string $msg): void   { $this->line("  <fg=green>✔</> {$msg}"); }
     private function fail(string $msg): void { $this->line("  <fg=red>✘</> {$msg}"); }
-    private function warn(string $msg): void { $this->line("  <fg=yellow>⚠</> {$msg}"); }
-    private function fix(string $msg): void  { $this->line("  <fg=cyan>→</> {$msg}"); }
+    private function warningMsg(string $msg): void { $this->line("  <fg=yellow>⚠</> {$msg}"); } // Fixed: renamed from warn to avoid conflict
+    private function fixMsg(string $msg): void  { $this->line("  <fg=cyan>→</> {$msg}"); }
 
     // ── Entry point ──────────────────────────────────────────────────────────
     public function handle(): int
@@ -86,7 +86,7 @@ class PrePushCheck extends Command
             $this->fail('.env file is missing');
             if ($autoFix && file_exists($examplePath)) {
                 copy($examplePath, $envPath);
-                $this->fix('Copied .env.example → .env (fill in your secrets!)');
+                $this->fixMsg('Copied .env.example → .env (fill in your secrets!)');
                 $this->fixed[]  = '.env created from .env.example';
                 $this->warnings[] = '.env was just created — make sure DB_PASSWORD and other secrets are filled in.';
             } else {
@@ -103,7 +103,7 @@ class PrePushCheck extends Command
             $this->fail('APP_KEY is not set');
             if ($autoFix) {
                 $this->callSilent('key:generate');
-                $this->fix('APP_KEY generated automatically');
+                $this->fixMsg('APP_KEY generated automatically');
                 $this->fixed[] = 'APP_KEY generated';
             } else {
                 $this->issues[] = 'APP_KEY is empty. Run: php artisan key:generate';
@@ -156,7 +156,7 @@ class PrePushCheck extends Command
             if ($pending > 0) {
                 $this->fail("{$pending} pending migration(s) not run");
                 if ($autoFix) {
-                    $this->fix('Running php artisan migrate...');
+                    $this->fixMsg('Running php artisan migrate...');
                     $this->call('migrate', ['--force' => true]);
                     $this->fixed[] = "Ran {$pending} pending migration(s)";
                 } else {
@@ -186,7 +186,7 @@ class PrePushCheck extends Command
         if (! is_dir(base_path('node_modules'))) {
             $this->fail('node_modules not found');
             if ($autoFix) {
-                $this->fix('Running npm install...');
+                $this->fixMsg('Running npm install...');
                 shell_exec('npm install 2>&1');
                 $this->fixed[] = 'npm install completed';
             } else {
@@ -199,7 +199,7 @@ class PrePushCheck extends Command
         if (! is_dir(public_path('build'))) {
             $this->fail('public/build not found — assets not compiled');
             if ($autoFix) {
-                $this->fix('Running npm run build...');
+                $this->fixMsg('Running npm run build...');
                 shell_exec('npm run build 2>&1');
                 $this->fixed[] = 'npm run build completed';
             } else {
@@ -222,7 +222,7 @@ class PrePushCheck extends Command
             if ($stale) {
                 $this->warn('Assets may be stale — source files changed since last build');
                 if ($autoFix) {
-                    $this->fix('Running npm run build...');
+                    $this->fixMsg('Running npm run build...');
                     shell_exec('npm run build 2>&1');
                     $this->fixed[] = 'Assets rebuilt';
                 } else {
@@ -245,7 +245,7 @@ class PrePushCheck extends Command
             $this->fail('public/storage symlink missing');
             if ($autoFix) {
                 $this->callSilent('storage:link');
-                $this->fix('Storage symlink created');
+                $this->fixMsg('Storage symlink created');
                 $this->fixed[] = 'Storage symlink created';
             } else {
                 $this->issues[] = 'Storage symlink missing. Run: php artisan storage:link';
@@ -265,11 +265,16 @@ class PrePushCheck extends Command
             if (! is_writable($path)) {
                 $this->fail("{$label} is not writable");
                 if ($autoFix) {
-                    shell_exec("chmod -R 775 {$path}");
-                    $this->fix("Fixed permissions on {$label}");
-                    $this->fixed[] = "chmod 775 on {$label}";
+                    // Windows alternative for chmod
+                    if (strtoupper(substr(PHP_OS, 0, 3)) === 'WIN') {
+                        shell_exec("icacls {$path} /grant Everyone:F /t /q");
+                    } else {
+                        shell_exec("chmod -R 775 {$path}");
+                    }
+                    $this->fixMsg("Fixed permissions on {$label}");
+                    $this->fixed[] = "Fixed permissions on {$label}";
                 } else {
-                    $this->issues[] = "{$label} not writable. Run: chmod -R 775 {$path}";
+                    $this->issues[] = "{$label} not writable. Fix permissions on {$path}";
                 }
             } else {
                 $this->ok("{$label} is writable");
@@ -287,7 +292,7 @@ class PrePushCheck extends Command
         if (! is_dir(base_path('vendor'))) {
             $this->fail('vendor/ directory missing');
             if ($autoFix) {
-                $this->fix('Running composer install...');
+                $this->fixMsg('Running composer install...');
                 shell_exec('composer install 2>&1');
                 $this->fixed[] = 'composer install completed';
             } else {
@@ -436,7 +441,7 @@ PROMPT;
                 'Content-Type: application/json',
             ],
             CURLOPT_POSTFIELDS => json_encode([
-                'model'      => 'claude-sonnet-4-20250514',
+                'model'      => 'claude-3-sonnet-20240229',
                 'max_tokens' => 1000,
                 'system'     => 'You are a friendly senior Laravel developer helping junior teammates understand and fix issues before pushing to Git. Keep it short and practical.',
                 'messages'   => [['role' => 'user', 'content' => $prompt]],
